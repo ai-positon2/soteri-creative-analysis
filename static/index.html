@@ -118,7 +118,8 @@ tr:hover td { background:var(--panel2); }
 .v-Keep { color:var(--keep); background:color-mix(in srgb,var(--keep) 13%,transparent); border-color:color-mix(in srgb,var(--keep) 32%,transparent); }
 .v-Cut { color:var(--cut); background:color-mix(in srgb,var(--cut) 12%,transparent); border-color:color-mix(in srgb,var(--cut) 32%,transparent); }
 .v-Early { color:var(--early); background:color-mix(in srgb,var(--early) 12%,transparent); border-color:color-mix(in srgb,var(--early) 32%,transparent); }
-.st { display:none; }
+.st { display:inline-block; margin-left:7px; padding:1px 7px; border-radius:6px; font-size:10.5px; font-weight:700; color:var(--early); border:1px solid color-mix(in srgb,var(--early) 35%,transparent); vertical-align:1px; }
+.st.ACTIVE { display:none; }
 .up { color:var(--scale); } .down { color:var(--cut); }
 .barcell { position:relative; min-width:140px; }
 .barcell .b { height:8px; border-radius:4px; opacity:.85; }
@@ -162,7 +163,10 @@ svg text { fill:var(--faint); font-size:11px; font-family:'Space Grotesk',sans-s
       <select id="partner"><option value="">Partnership + brand</option><option value="1">Partnership ads</option><option value="0">Brand ads</option></select></label>
     <label>Judge by <select id="group">
       <option value="ad">Each ad</option><option value="name">Ad name (same creative across ad sets)</option></select></label>
-    <span class="badge" title="Totals and the average ROAS count everything the account spent in the range, paused campaigns and ads included, matching the account total in Ads Manager and Google Ads. Only ads running now (ad, ad set and campaign on) are judged.">All campaigns · running ads judged</span>
+    <label>Show <select id="show">
+      <option value="run">Running ads</option><option value="paused">Paused ads and ad sets</option>
+      <option value="both">Running + paused ads and ad sets</option><option value="all">Every ad with spend (paused campaigns, archived too)</option></select></label>
+    <span class="badge" id="scopeBadge" title="Totals and the average ROAS count everything the account spent in the range, paused campaigns and ads included, matching the account total in Ads Manager and Google Ads. The Show filter picks which ads are judged and listed.">All campaigns · running ads judged</span>
   </div>
   <div class="bar rules">
     <span><b>Scale</b> when ROAS ≥ <input type="number" id="scaleX" step="0.05" value="1.2">× average and ≥ <input type="number" id="minPurch" step="1" value="2"> <span id="purchWord">purchases</span></span>
@@ -282,6 +286,18 @@ function campaignActive(a) {
   if (!D._liveCamps) D._liveCamps = new Set(D.ads.filter(x => x.status === "ACTIVE").map(x => x.campaign));
   return D._liveCamps.has(a.campaign);
 }
+// The Show filter: which ads are listed and judged. Paused means the ad or its ad set (Google: ad group) is off while the
+// campaign is still on; "every ad" adds ads in paused campaigns, archived and deleted ads.
+const RUNNING = a => a.status === "ACTIVE";
+const PAUSED_AD = a => (G ? a.status === "PAUSED" : a.status === "PAUSED" || a.status === "ADSET_PAUSED") && campaignActive(a);
+function shownFn() {
+  const v = $("#show").value;
+  return v === "paused" ? PAUSED_AD : v === "both" ? a => RUNNING(a) || PAUSED_AD(a) : v === "all" ? () => true : RUNNING;
+}
+const SHOW_WORDS = {run:"running ads", paused:"paused ads and " + (G ? "ad groups" : "ad sets"), both:"running + paused ads", all:"every ad with spend"};
+const STATUS_WORD = {PAUSED:G ? "paused" : "ad paused", ADSET_PAUSED:"ad set paused", CAMPAIGN_PAUSED:"campaign paused", ARCHIVED:"archived",
+                     DELETED:"deleted", REMOVED:"removed", WITH_ISSUES:"with issues", DISAPPROVED:"disapproved"};
+const statusWord = a => STATUS_WORD[a.status] || (a.status || "").replace(/_/g, " ").toLowerCase();
 // broad format for the Ads filter: single and flexible images together, single and flexible videos together
 const kindOf = a => G ? (a.format || "Other") : /video/i.test(a.format || "") ? "Video" : /image/i.test(a.format || "") ? "Image" : (a.format || "Other");
 const KIND_LABEL = G ? {} : {Image:"Image ads (single + flexible)", Video:"Video ads (single + flexible)"};
@@ -325,11 +341,11 @@ function finish(t) {
 // per-ad totals for the chosen dates and filters, the account total, and the rules
 function compute() {
   // Totals and the benchmark: everything the account spent in the range, paused campaigns and ads included (the account
-  // total in Ads Manager and Google Ads). Creatives judged: only ads Meta calls ACTIVE (the ad, its ad set and its campaign all on).
+  // total in Ads Manager and Google Ads). Creatives judged: the ads the Show filter picks (running ones unless asked otherwise).
   const [since, until] = range(), camp = $("#campaign").value, acct = $("#acct").value;
   // The Ads filter (format, partnership) narrows the totals and the creatives, but the benchmark stays the average of all
   // ads in the chosen campaigns, so a filtered creative is still judged against the account, not against its own kind.
-  const keep = adFilter();
+  const keep = adFilter(), shown = shownFn();
   const perAd = new Map(), total = blank(), paused = blank(), all = blank();
   for (const r of D.rows) {
     if (r[0] < since || r[0] > until) continue;
@@ -339,7 +355,7 @@ function compute() {
     add(all, r);
     if (keep && !keep(ad)) continue;
     add(total, r);
-    if (ad.status !== "ACTIVE") { add(paused, r); continue; }
+    if (!shown(ad)) { add(paused, r); continue; }
     let t = perAd.get(r[1]); if (!t) { t = blank(); t.ad = ad; t.ads = [ad]; perAd.set(r[1], t); }
     add(t, r);
   }
@@ -457,13 +473,15 @@ function render() {
   const P = T.paused;
   const A = T.all, F = T.filtered, fl = F ? adFilterLabel() : "";
   $("#kpis").innerHTML = kv("", F ? `Spend · ${esc(fl)}` : "Spend · all campaigns", big(T.spend),
-      `${C.since} → ${C.until}${F && A.spend ? ` · ${(T.spend/A.spend*100).toFixed(0)}% of all spend` : ""}${P.spend >= 1 ? `<br>incl. ${big(P.spend)} from paused campaigns and ads` : ""}`, money.format(T.spend))
-    + kv("", L.value, big(T.rev), `${cnt(T.purch)} ${L.purchases}${P.purch ? ` (${cnt(P.purch)} from paused campaigns and ads)` : ""}`, money.format(T.rev))
+      `${C.since} → ${C.until}${F && A.spend ? ` · ${(T.spend/A.spend*100).toFixed(0)}% of all spend` : ""}${P.spend >= 1 ? `<br>incl. ${big(P.spend)} from ${hiddenWord()}` : ""}`, money.format(T.spend))
+    + kv("", L.value, big(T.rev), `${cnt(T.purch)} ${L.purchases}${P.purch ? ` (${cnt(P.purch)} from ${hiddenWord()})` : ""}`, money.format(T.rev))
     + (F ? kv("", `ROAS · ${esc(fl)}`, T.spend ? T.roas.toFixed(2) : "—", `CPA ${cost(T.cpa)}`) : "")
     + kv("avg", F ? "Average ROAS · all ads (benchmark)" : "Average ROAS (benchmark)", A.spend ? A.roas.toFixed(2) : "—", `CPA ${cost(A.cpa)}`)
     + VERDICTS.map(vk).join("");
+  $("#scopeBadge").textContent = `All campaigns · ${SHOW_WORDS[$("#show").value]} judged`;
   renderCreatives(C, list); renderHooks(C, list); renderFormats(C, list);
 }
+const hiddenWord = () => $("#show").value === "run" ? "paused campaigns and ads" : "ads not shown";
 
 function renderCreatives(C, list) {
   const R = C.rules;
@@ -475,7 +493,7 @@ function renderCreatives(C, list) {
   const multi = $("#group").value === "name";
   const cols = [
     {k:"thumb", h:"", f:t => thumb(t.ad), v:t => 0},
-    {k:"name", h:"Creative", v:t => t.ad.name.toLowerCase(), f:t => `<div class="name">${esc(t.ad.name)}<span class="st ${t.ad.status}">${esc((t.ad.status||"").replace(/_/g," ").toLowerCase())}</span></div>
+    {k:"name", h:"Creative", v:t => t.ad.name.toLowerCase(), f:t => `<div class="name">${esc(t.ad.name)}<span class="st ${esc(t.ad.status)}">${esc(statusWord(t.ad))}</span></div>
       <div class="small">${esc(t.ad.format)}${t.ad.partnership ? ` · <span style="color:var(--avg)">Partnership${t.ad.partnership_ids ? " (" + esc(t.ad.partnership_ids) + ")" : ""}</span>` : ""}${t.ad.cta ? " · " + esc(t.ad.cta) : ""} · ${D.accounts.length > 1 && !$("#acct").value ? esc((D.accounts.find(x => x.id === t.ad.account) || {}).name || "") + " · " : ""}${esc(t.ad.campaign)}${multi && t.ads.length > 1 ? ` · in ${t.ads.length} ${L.adsets}` : ` · ${esc(t.ad.adset)}`}</div>${G && t.ad.hook ? `<div class="small hook">“${esc(t.ad.hook)}”</div>` : ""}<div class="small">${links(t.ad)}</div>`},
     {k:"verdict", h:"Verdict", v:t => VERDICTS.indexOf(t.verdict), f:t => `${pill(t.verdict)}<div class="small" style="max-width:220px">${esc(t.why)}</div>`},
     {k:"spend", h:"Spend", num:1, f:t => money0.format(t.spend)},
@@ -486,6 +504,7 @@ function renderCreatives(C, list) {
     {k:"cpa", h:"CPA", num:1, f:t => cost(t.cpa)},
     {k:"ctr", h:"CTR", num:1, title:L.ctrT, f:t => pct(t.ctr, 2)},
     {k:"hook", h:L.hook, num:1, title:L.hookT, f:t => pct(t.hook)},
+    {k:"hold", h:L.hold, num:1, title:L.holdT, f:t => pct(t.hold)},
     {k:"v3", h:L.v3, num:1, title:L.v3T, f:t => num(t.v3)},
   ];
   $("#tab-creatives").innerHTML = `
@@ -518,7 +537,7 @@ function renderHooks(C, list) {
     tip:`${t.ad.name}\n${L.hook} ${pct(t.hook)} · ${L.hold} ${pct(t.hold)} · ROAS ${t.roas.toFixed(2)}\n${quad(t)}`}));
   const vcols = [
     {k:"thumb", h:"", f:t => thumb(t.ad), v:() => 0},
-    {k:"name", h:"Video", v:t => t.ad.name.toLowerCase(), f:t => `<div class="name">${esc(t.ad.name)}</div><div class="small hook">${esc(t.ad.hook ? "“" + t.ad.hook + "”" : "")}</div>`},
+    {k:"name", h:"Video", v:t => t.ad.name.toLowerCase(), f:t => `<div class="name">${esc(t.ad.name)}<span class="st ${esc(t.ad.status)}">${esc(statusWord(t.ad))}</span></div><div class="small hook">${esc(t.ad.hook ? "“" + t.ad.hook + "”" : "")}</div>`},
     {k:"hook", h:L.hook, num:1, title:L.hookT, f:t => `<span class="${t.hook>=avgHook?"up":"down"}">${pct(t.hook)}</span>`},
     {k:"hold", h:L.hold, num:1, title:L.holdT, f:t => `<span class="${t.hold>=avgHold?"up":"down"}">${pct(t.hold)}</span>`},
     {k:"v3", h:L.v3, num:1, f:t => num(t.v3)},
@@ -537,9 +556,11 @@ function renderHooks(C, list) {
     {k:"spend", h:"Spend", num:1, f:g => money0.format(g.spend)},
     {k:"roas", h:"ROAS", num:1, f:g => g.roas.toFixed(2)},
     {k:"ratio", h:"vs avg", num:1, f:g => vsAvg(g, R.avg)},
+    {k:"rev", h:L.value, num:1, f:g => money0.format(g.rev)},
     {k:"purch", h:L.purch, num:1, f:g => cnt(g.purch)},
     {k:"ctr", h:"CTR", num:1, f:g => pct(g.ctr, 2)},
-    {k:"hook", h:L.hook, num:1, f:g => pct(g.hook)},
+    {k:"hook", h:L.hook, num:1, title:L.hookT, f:g => pct(g.hook)},
+    {k:"hold", h:L.hold, num:1, title:L.holdT, f:g => pct(g.hold)},
     {k:"verdict", h:"Verdict", v:g => VERDICTS.indexOf(g.verdict), f:g => pill(g.verdict)},
   ];
   $("#tab-hooks").innerHTML = `
@@ -564,14 +585,16 @@ function renderFormats(C, list) {
     const cols = [
       {k:"key", h:label, f:g => `<b>${esc(g.key)}</b><div class="small">${g.n} ad${g.n>1?"s":""}</div>`},
       {k:"spend", h:"Spend", num:1, f:g => `${money0.format(g.spend)}<div class="small">${T.spend ? (g.spend/T.spend*100).toFixed(0) : 0}% of total</div>`},
-      {k:"roas", h:"ROAS", f:g => `<div class="barcell"><div style="display:flex;justify-content:space-between"><b>${g.roas.toFixed(2)}</b>${vsAvg(g, R.avg)}</div>
+      {k:"roas", h:"ROAS", title:"Value ÷ spend. The bar's colour is the verdict, the purple tick the average", f:g => `<div class="barcell"><div style="display:flex;justify-content:space-between"><b>${g.roas.toFixed(2)}</b>${vsAvg(g, R.avg)}</div>
          <div style="position:relative"><div class="b" style="width:${g.roas/maxR*100}%;background:${VCOLOR(g.verdict)}"></div>
          <div style="position:absolute;top:-3px;left:${R.avg/maxR*100}%;width:2px;height:14px;background:var(--avg)" title="Average ROAS"></div></div></div>`},
-      {k:"cpa", h:"CPA", num:1, f:g => cost(g.cpa)},
+      {k:"rev", h:L.value, num:1, f:g => money0.format(g.rev)},
+      {k:"purch", h:L.purch, num:1, f:g => cnt(g.purch)},
       {k:"ctr", h:"CTR", num:1, f:g => pct(g.ctr, 2)},
       {k:"cvr", h:"Conv. rate", num:1, title:G ? "Conversions ÷ clicks" : "Purchases ÷ link clicks", f:g => pct(g.cvr, 2)},
-      {k:"v3", h:L.v3, num:1, f:g => num(g.v3)},
-      {k:"hook", h:L.hook, num:1, f:g => pct(g.hook)},
+      {k:"hook", h:L.hook, num:1, title:L.hookT, f:g => pct(g.hook)},
+      {k:"hold", h:L.hold, num:1, title:L.holdT, f:g => pct(g.hold)},
+      {k:"cpa", h:"CPA", num:1, title:"Cost per " + L.purchases.replace(/s$/, "") + ", for reference: verdicts use ROAS", f:g => `<span class="small">${cost(g.cpa)}</span>`},
       {k:"mix", h:"Creatives by verdict", v:g => g.verdicts[0][1], f:g => g.verdicts.filter(x => x[1]).map(([v, n]) => `<span class="pill v-${v}" style="margin:1px">${n} ${VLABEL[v].toLowerCase()}</span>`).join(" ")},
     ];
     if (!S.sort[id]) S.sort[id] = ["spend", -1];
@@ -602,18 +625,20 @@ function renderFormats(C, list) {
     {k:"spend", h:"Spend", num:1, f:g => money0.format(g.spend)},
     {k:"roas", h:"ROAS", num:1, f:g => g.roas.toFixed(2)},
     {k:"ratio", h:"vs avg", num:1, f:g => vsAvg(g, R.avg)},
+    {k:"rev", h:L.value, num:1, f:g => money0.format(g.rev)},
     {k:"purch", h:L.purch, num:1, f:g => cnt(g.purch)},
     {k:"ctr", h:"CTR", num:1, f:g => pct(g.ctr, 2)},
-    {k:"hook", h:L.hook, num:1, f:g => pct(g.hook)},
+    {k:"hook", h:L.hook, num:1, title:L.hookT, f:g => pct(g.hook)},
+    {k:"hold", h:L.hold, num:1, title:L.holdT, f:g => pct(g.hold)},
     {k:"verdict", h:"Verdict", v:g => VERDICTS.indexOf(g.verdict), f:g => pill(g.verdict)},
   ];
   const delims = [["_","underscore _"],["|","pipe |"],[" - ","spaced dash  - "],["-","dash -"]];
   $("#tab-formats").innerHTML = `
-    <div class="card"><h2>Ad formats</h2><p class="sub">Spend and return by format. The purple tick is the average ROAS (${R.avg.toFixed(2)}).</p>
+    <div class="card"><h2>Ad formats</h2><p class="sub">Spend and ROAS by format, judged on ROAS against the average (${R.avg.toFixed(2)}, the purple tick), as everywhere else in this report. CPA is at the end for reference.</p>
       ${breakdown("formats", "Format", a => a.format || "Other")}</div>
     ${G ? "" : `<div class="card"><h2>Partnership ads vs brand ads</h2>
       <p class="sub">Partnership ads run from the brand together with a creator's Facebook or Instagram identity (Meta's branded-content setting on the creative).
-        ${ugcNotPartner.length ? `<b style="color:var(--early)">${ugcNotPartner.length} running ad${ugcNotPartner.length>1?"s":""} named UGC ${ugcNotPartner.length>1?"are":"is"} not set up as a partnership ad.</b>` : ""}
+        ${ugcNotPartner.length ? `<b style="color:var(--early)">${ugcNotPartner.length} ad${ugcNotPartner.length>1?"s":""} named UGC ${ugcNotPartner.length>1?"are":"is"} not set up as a partnership ad.</b>` : ""}
         ${unknownPartner ? `Meta didn't return the partnership setting for ${unknownPartner} ad${unknownPartner>1?"s":""} (shown as "Not known").` : ""}</p>
       ${breakdown("partner", "Ad type", partLabel)}</div>
     <div class="card"><h2>Call-to-action buttons</h2><p class="sub">Which button the ad shows. Flexible ads with several buttons are counted under the first one.</p>
@@ -640,7 +665,7 @@ function csv() {
   const C = compute(), list = creatives(C);
   const head = ["Ad account","Ad name","Ad ID","Status","Format","Campaign",G ? "Ad group" : "Ad set",L.opening,"Verdict","Why","Spend",L.value,"ROAS","ROAS vs avg",L.Purchases,"CPA","CTR",L.hook,L.hold,L.v3,L.cp3,"Partnership ad","CTA button"];
   const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [head.map(q).join(",")].concat(list.sort((a,b) => b.spend - a.spend).map(t => [(D.accounts.find(x => x.id === t.ad.account) || {}).name || "", t.ad.name, t.ads.map(a => a.id).join(" "), t.ad.status, t.ad.format, t.ad.campaign,
+  const lines = [head.map(q).join(",")].concat(list.sort((a,b) => b.spend - a.spend).map(t => [(D.accounts.find(x => x.id === t.ad.account) || {}).name || "", t.ad.name, t.ads.map(a => a.id).join(" "), RUNNING(t.ad) ? "Running" : statusWord(t.ad), t.ad.format, t.ad.campaign,
     t.ad.adset, t.ad.hook, VLABEL[t.verdict], t.why, t.spend.toFixed(2), t.rev.toFixed(2), t.roas.toFixed(2), (t.ratio||0).toFixed(2), Math.round(t.purch),
     t.cpa ? t.cpa.toFixed(2) : "", (t.ctr*100).toFixed(2)+"%", t.hook != null ? (t.hook*100).toFixed(1)+"%" : "", t.hold != null ? (t.hold*100).toFixed(1)+"%" : "", Math.round(t.v3), t.cp3 ? t.cp3.toFixed(3) : "", partLabel(t.ad), t.ad.cta || ""].map(q).join(",")));
   const a = document.createElement("a");
@@ -650,7 +675,7 @@ function csv() {
 
 // ── events ────────────────────────────────────────────────────────────────
 $("#acct").addEventListener("change", fillCampaigns);
-["#range","#acct","#campaign","#kind","#partner","#group","#since","#until","#scaleX","#keepX","#minPurch"].forEach(s => $(s).addEventListener("change", () => {
+["#range","#acct","#campaign","#kind","#partner","#group","#show","#since","#until","#scaleX","#keepX","#minPurch"].forEach(s => $(s).addEventListener("change", () => {
   $("#customDates").style.display = $("#range").value === "custom" ? "" : "none"; render(); }));
 // custom dates come from the calendar only: a click opens it, typing is ignored, and "from" can't pass "to"
 ["#since", "#until"].forEach(s => {

@@ -13,8 +13,9 @@ account's average ROAS for the date range you pick, and shows which **hooks** an
 ## How creatives are judged
 
 Totals and the benchmark (average ROAS = purchase value ÷ spend) count everything the account spent in the chosen
-dates, paused campaigns and ads included, so they match the account total in Ads Manager and Google Ads. Only ads Meta reports as ACTIVE
-(the ad, its ad set and its campaign all on) are listed and judged.
+dates, paused campaigns and ads included, so they match the account total in Ads Manager and Google Ads. By default only ads Meta
+reports as ACTIVE (the ad, its ad set and its campaign all on) are listed and judged; the **Show** filter switches to paused ads and
+ad sets (in campaigns that are still on), running + paused, or every ad with spend (paused campaigns, archived and deleted too).
 
 | Verdict | Rule (all adjustable on the page) |
 |---|---|
@@ -32,10 +33,12 @@ dates, paused campaigns and ads included, so they match the account total in Ads
 - **Hooks**: for videos, hook rate (3-second plays ÷ impressions) and hold rate (ThruPlays ÷ 3-second plays)
   against ROAS, read as *strong/weak hook × converts/doesn't*. For copy, ads grouped by the opening line of the
   primary text with their combined ROAS.
-- **Formats & angles**: ROAS, CPA, CTR, conversion rate, 3-second views and hook rate by format (image, video,
+- **Formats & angles**: ROAS against the average (CPA kept at the end for reference), value, purchases, CTR, conversion
+  rate, hook rate and hold rate by format (image, video,
   carousel, flexible, catalog), by partnership ad vs brand ad, by call-to-action button, and by any tag or part of the
   ad name (concept, hook, creator…).
-- **3-second views** (video plays of at least 3 seconds) and their cost show on every creative, video and breakdown.
+- **Hold rate** shows next to hook rate wherever hook rate does.
+- **3-second views** (video plays of at least 3 seconds) and their cost show on every creative and video.
 
 ## Data
 
