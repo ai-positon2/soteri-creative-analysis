@@ -1,5 +1,12 @@
 # Creative analysis: Meta and Google Ads (Soteri Skin, CABA Design)
 
+> **Moved (2026-12-03).** This site no longer serves a dashboard. Soteri Skin's Creative Analysis is in its client portal
+> (https://intelligence.position2.com/soteriskin, sign-in with @soteriskin.com or @position2.com) and CABA Design's is in the
+> Intelligence Platform's staff-only Creative Analysis agent (@position2.com; its three Meta accounts are picked one at a time).
+> Page links here redirect there, the data and refresh routes answer 410, and nothing is read from Meta or Google any more.
+> Take a client out of `MOVED` in app.py to serve it from here again. The service can be deleted in Railway once nobody needs the old links.
+
+
 One service serves every client, each at its own link: Soteri Skin at `/` (and `/soteri`), CABA Design at `/caba`
 (three ad accounts, with an **Account** filter on the page). The clients and their ad account IDs are written in
 `app.py` (`CLIENTS`); a switch in the page header moves between them. Adding a client is one line there.

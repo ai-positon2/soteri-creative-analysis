@@ -44,6 +44,14 @@ CLIENTS = {
     "caba": {"name": "CABA Design", "accounts": ["6928133667255774", "1135846647331525", "990238779748852"]},   # CABA Design, Design 2, Design 3
 }
 DEFAULT = next(iter(CLIENTS))
+# Moved 2026-12-03: both dashboards now live in the Intelligence Platform, behind its Google sign-in. Soteri Skin has its own client portal
+# (@soteriskin.com and @position2.com); CABA Design is in the staff-only Creative Analysis agent (@position2.com), where its three Meta
+# accounts are picked one at a time. This site no longer shows or reads anything: a page link redirects to the new address, the data and
+# refresh routes answer 410, and nothing is pulled from Meta or Google any more. Take a client out of MOVED to serve it here again.
+MOVED = {
+    "soteri": "https://intelligence.position2.com/soteriskin/agents/creative-analysis/use",
+    "caba": "https://intelligence.position2.com/p2/paid-marketing/creative-analysis?account=act_6928133667255774",
+}
 PLATFORMS = {"meta": "Meta", "google": "Google"}
 
 
@@ -152,6 +160,8 @@ def refresh_loop():
     while True:
         # one client after the other, so Meta is never asked twice at once; a client with nothing to show yet goes first
         for st in sorted(STATES.values(), key=lambda s: (s.data is not None, s.platform != "meta")):
+            if st.slug in MOVED:
+                continue
             if st.platform == "google" and not DEMO and gads.configured():
                 st.error = gads.configured()
                 continue
@@ -161,7 +171,7 @@ def refresh_loop():
 
 def load_cache():
     for st in STATES.values():                   # <client>_meta.json is the name the Meta caches already had, so they carry over
-        if DEMO or not st.cache.exists():
+        if DEMO or st.slug in MOVED or not st.cache.exists():
             continue
         try:
             publish(st, json.loads(st.cache.read_text()))
@@ -191,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path == "/healthz":
             return self._send(200, b"ok", "text/plain")
+        if self._moved(path, query):
+            return
         if not self._authorized():
             return self._ask_password()
         if is_page(path):
@@ -207,7 +219,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, gzip.decompress(st.payload), "application/json")
         self._send(404, b"not found", "text/plain")
 
+    def _moved(self, path, query):
+        """A moved client: its page links go to the new address, everything else answers 410 with where it went. True when answered."""
+        slug = state_of(path, query).slug
+        if slug not in MOVED:
+            return False
+        where = MOVED[slug]
+        if self.command == "GET" and is_page(path):
+            self.send_response(302)
+            self.send_header("Location", where)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self._send(410, json.dumps({"error": "This dashboard has moved. Sign in at the new address.", "moved": where}).encode(), "application/json")
+        return True
+
     def do_POST(self):
+        path, _, query = self.path.partition("?")
+        if self._moved(path, query):
+            return
         if not self._authorized():
             return self._ask_password()
         path, _, query = self.path.partition("?")
@@ -264,7 +295,7 @@ if __name__ == "__main__":
             if st.platform == "google":
                 st.error = gads.configured()
     load_cache()
-    if DEMO or meta.token():
+    if (DEMO or meta.token()) and any(s not in MOVED for s in CLIENTS):
         threading.Thread(target=refresh_loop, daemon=True).start()
     log("Serving on port", PORT)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
