@@ -46,11 +46,11 @@ CLIENTS = {
 DEFAULT = next(iter(CLIENTS))
 # Moved 2026-12-03: both dashboards now live in the Intelligence Platform, behind its Google sign-in. Soteri Skin has its own client portal
 # (@soteriskin.com and @position2.com); CABA Design is in the staff-only Creative Analysis agent (@position2.com), where its three Meta
-# accounts are picked one at a time. This site no longer shows or reads anything: a page link redirects to the new address, the data and
+# accounts show together (or one at a time). This site no longer shows or reads anything: a page link redirects to the new address, the data and
 # refresh routes answer 410, and nothing is pulled from Meta or Google any more. Take a client out of MOVED to serve it here again.
 MOVED = {
     "soteri": "https://intelligence.position2.com/soteriskin/agents/creative-analysis/use",
-    "caba": "https://intelligence.position2.com/p2/paid-marketing/creative-analysis?account=act_6928133667255774",
+    "caba": "https://intelligence.position2.com/p2/paid-marketing/creative-analysis?account=group:caba",
 }
 PLATFORMS = {"meta": "Meta", "google": "Google"}
 
